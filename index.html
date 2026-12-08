@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Wenhao Che — Research &amp; Notes</title>
+  <meta name="description" content="Wenhao Che (车文浩) — Undergraduate Researcher at School of Future Technology, BUPT. AI Security, Recursive Self-Improvement, and Efficient LLMs." />
+  <link rel="stylesheet" href="assets/style.css" />
+</head>
+<body>
+  <div class="container">
+    <header class="site-nav">
+      <a class="site-brand" href="/">Wenhao Che</a>
+      <nav class="nav-links">
+        <a href="#research">Research Notes</a>
+        <a href="https://github.com/WenhaoChe" target="_blank" rel="noopener">GitHub</a>
+        <a href="mailto:chewenhao@bupt.edu.cn">Email</a>
+        <button class="theme-btn" id="themeToggle" aria-label="Toggle theme">Theme</button>
+      </nav>
+    </header>
+
+    <main>
+      <section class="hero">
+        <h1>Wenhao Che <span style="font-weight:400; color:var(--muted); font-size:1.35rem;">车文浩</span></h1>
+        <p class="subtitle">Undergraduate Researcher · School of Future Technology, Beijing University of Posts and Telecommunications (BUPT)</p>
+        <p class="bio">
+          I work at the intersection of <strong>AI Security</strong>, <strong>Recursive Self-Improvement (RSI)</strong>, and <strong>Efficient Large Language Models</strong>. This space hosts my technical research notes, reproducible open-source experiments, and engineering deep dives.
+        </p>
+        <div class="pill-row">
+          <a class="pill primary" href="https://github.com/WenhaoChe" target="_blank" rel="noopener">GitHub · @WenhaoChe</a>
+          <a class="pill" href="mailto:chewenhao@bupt.edu.cn">chewenhao@bupt.edu.cn</a>
+          <a class="pill" href="https://wenhaoche.com">wenhaoche.com</a>
+        </div>
+      </section>
+
+      <section class="block" id="research">
+        <h2>Research Notes</h2>
+        <a class="post-card" href="posts/frma-kd-steganalysis.html">
+          <div class="meta">December 8, 2026 · AI Security · Knowledge Distillation · Qwen3</div>
+          <h3>FRMA-KD: Feature-Relation and Margin-Aware Knowledge Distillation for Lightweight LLM Linguistic Steganalysis</h3>
+          <p>
+            Compressing an 8B classification-mode LLM steganalysis detector (Qwen3-8B) into 1.7B/0.6B students with zero added inference overhead. Evaluated across 8 zero-leakage benchmarks and 4 unseen cross-algorithm transfers (4.21&times; lower VRAM, 3.02&times; higher throughput, +1.94% unseen-algorithm generalization over SFT).
+          </p>
+        </a>
+      </section>
+
+      <section class="block">
+        <h2>Research Interests</h2>
+        <ul>
+          <li><strong>Recursive Self-Improvement (RSI) &amp; Agentic Systems</strong>: Building reliable self-improving reasoning and verification loops for foundation models.</li>
+          <li><strong>AIGC Content Security &amp; Information Forensics</strong>: Generative linguistic steganography/steganalysis, multi-bit LLM watermarking, and provenance tracing.</li>
+          <li><strong>Efficient LLM Deployment</strong>: Feature/relation-preserving knowledge distillation, LoRA adaptation, and low-latency security gateways.</li>
+        </ul>
+      </section>
+    </main>
+
+    <footer>
+      <span>&copy; 2026 Wenhao Che</span>
+      <span>Hosted at wenhaoche.com</span>
+    </footer>
+  </div>
+
+  <script>
+    const btn = document.getElementById("themeToggle");
+    const saved = localStorage.getItem("theme");
+    if (saved) document.documentElement.setAttribute("data-theme", saved);
+    btn.addEventListener("click", () => {
+      const cur = document.documentElement.getAttribute("data-theme");
+      const next = cur === "dark" ? "light" : "dark";
+      document.documentElement.setAttribute("data-theme", next);
+      localStorage.setItem("theme", next);
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FRMA-KD: Lightweight LLM Linguistic Steganalysis — Wenhao Che</title>
+  <link rel="stylesheet" href="../assets/style.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"
+    onload="renderMathInElement(document.body, {delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}]});"></script>
+</head>
+<body>
+  <div class="container">
+    <header class="site-nav">
+      <a class="site-brand" href="/">Wenhao Che</a>
+      <nav class="nav-links">
+        <a href="/">&larr; Home</a>
+        <a href="https://github.com/WenhaoChe/FRMA-KD-Steganalysis" target="_blank" rel="noopener">Code &amp; Data</a>
+        <button class="theme-btn" id="themeToggle" aria-label="Toggle theme">Theme</button>
+      </nav>
+    </header>
+
+    <article>
+      <h1>FRMA-KD: Feature-Relation and Margin-Aware Knowledge Distillation for Lightweight LLM Linguistic Steganalysis</h1>
+      <div class="article-meta">
+        Wenhao Che &middot; December 8, 2026 &middot; Research Note
+      </div>
+
+      <div class="pill-row" style="margin-bottom: 1.6rem;">
+        <a class="pill primary" href="https://github.com/WenhaoChe/FRMA-KD-Steganalysis" target="_blank" rel="noopener">GitHub Repo (Code + 8 Benchmarks)</a>
+        <a class="pill" href="../assets/papers/FRMA_KD_TechReport_EN.pdf" target="_blank" rel="noopener">English Tech Report (5-Page PDF)</a>
+        <a class="pill" href="../assets/papers/FRMA_KD_Paper_ZH.pdf" target="_blank" rel="noopener">Chinese Full Paper (9-Page PDF)</a>
+      </div>
+
+      <div class="callout">
+        <strong>TL;DR:</strong> Classification-mode LLMs (LS-C) detect strongly concealed generative steganography far better than BERT, but 8B detectors require ~15 GB VRAM and run slowly. We show that vanilla soft-label KD often <em>underperforms</em> plain SFT on binary steganalysis due to the 2-D logit bottleneck. Our <strong>FRMA-KD</strong> framework combines error-filtered margin-aware KL, cross-dimensional cosine feature alignment (discarded at inference), and intra-batch geometric relation alignment. Distilling <code>Qwen3-8B</code> into <code>Qwen3-1.7B</code> achieves <strong>89.69%</strong> 8-benchmark accuracy (97.1% of teacher) with <strong>4.21&times; lower VRAM</strong>, <strong>3.02&times; higher throughput</strong>, and <strong>+1.94%</strong> stronger zero-shot cross-algorithm generalization over SFT.
+      </div>
+
+      <h2>1. Motivation: Why Vanilla KD Fails on Binary LLM Steganalysis</h2>
+      <p>
+        Modern generative linguistic steganography (e.g., Arithmetic Coding, Huffman Coding, provably secure ADG, and LLM-based schemes) hides secret bits by subtly reshaping token-level conditional probability distributions. Tang et al. (IEEE SPL 2025) introduced <strong>LS-C</strong>, converting LoRA-tuned LLMs from generative prompting to single-pass sequence classification, cutting training time by 57.5% while achieving SOTA accuracy. Yet deploying a 7B&ndash;8B detector in real-time AIGC security gateways remains expensive.
+      </p>
+      <p>
+        Compressing an 8B LS-C teacher into a compact 0.6B&ndash;1.7B student via standard response-based KD hits two structural obstacles:
+      </p>
+      <ol>
+        <li><strong>Binary Dark-Knowledge Bottleneck</strong>: Unlike 1,000-class image classification or 150k-vocab LM distillation, binary steganalysis outputs only 2-D logits (1 degree of freedom). Soft labels carry minimal geometric information about how the teacher separates cover and stego manifolds.</li>
+        <li><strong>Boundary Heterogeneity &amp; Teacher Noise</strong>: Strongly concealed samples (such as provably secure ADG or mixed algorithms) cluster near the decision boundary, while uniform KL weighting is dominated by easy samples and can propagate occasional teacher errors.</li>
+      </ol>
+
+      <h2>2. Method: Two-Stage Offline FRMA-KD</h2>
+      <p>
+        Both teacher (<code>Qwen3-8B</code>, $d_T = 4096$) and compact students (<code>Qwen3-1.7B</code>, $d_S = 2048$; <code>Qwen3-0.6B</code>, $d_S = 1024$) adopt the prompt-free LS-C LoRA architecture, extracting the last non-padding token representation $h_i \in \mathbb{R}^d$ in a single forward pass. To decouple GPU memory, Stage 1 caches teacher logits and FP16 hidden states $(z_{T,i}, h_{T,i}, \hat{y}_{T,i})$ once (~22 MB per dataset), and Stage 2 distills the student without loading the 8B teacher.
+      </p>
+      <p>FRMA-KD optimizes four synergistic terms:</p>
+      <ul>
+        <li><strong>Hard-Label Cross-Entropy</strong>: $\mathcal{L}_{\text{CE}} = \frac{1}{B}\sum_{i=1}^{B}\text{CE}(y_i, \sigma(z_{S,i}))$.</li>
+        <li><strong>Error-Filtered Margin-Aware Response KD (MA-RKD)</strong>: Using teacher margin $m_i = |p_T(1|x_i) - p_T(0|x_i)|$, we weight hard boundary samples higher while masking misclassified teacher samples:
+          $$w_i = \mathbb{I}(\hat{y}_{T,i} = y_i)\bigl(1 + \gamma(1 - m_i)\bigr), \qquad \tilde{w}_i = \frac{B\,w_i}{\sum_{j=1}^B w_j + \epsilon}$$
+          $$\mathcal{L}_{\text{resp}} = \frac{1}{B}\sum_{i=1}^{B}\tilde{w}_i\,T^2\,D_{\text{KL}}\!\left(\sigma(z_{T,i}/T)\,\|\,\sigma(z_{S,i}/T)\right)$$
+        </li>
+        <li><strong>Cross-Dimensional Feature Alignment (FA)</strong>: A training-only linear projector $P:\mathbb{R}^{d_S}\to\mathbb{R}^{d_T}$ (discarded at deployment &rarr; <em>zero inference overhead</em>) aligns student and teacher steganographic embeddings:
+          $$\mathcal{L}_{\text{feat}} = \frac{1}{B}\sum_{i=1}^{B}\left(1 - \cos\!\bigl(P(h_{S,i}),\,\text{sg}(h_{T,i})\bigr)\right)$$
+        </li>
+        <li><strong>Intra-Batch Geometric Relation Alignment (RA)</strong>: Matches normalized $B \times B$ pairwise cosine similarity Gram matrices $G_S, G_T$ across the batch:
+          $$\mathcal{L}_{\text{rel}} = \frac{1}{B^2}\|G_S - \text{sg}(G_T)\|_F^2$$
+        </li>
+      </ul>
+      <p>The total objective is $\mathcal{L}_{\text{total}} = (1-\alpha)\mathcal{L}_{\text{CE}} + \alpha\mathcal{L}_{\text{resp}} + \lambda_f\mathcal{L}_{\text{feat}} + \lambda_r\mathcal{L}_{\text{rel}}$ (defaults: $T=2.0, \alpha=0.5, \gamma=1.0, \lambda_f=0.5, \lambda_r=0.5$).</p>
+
+      <h2>3. Experimental Results (8 Benchmarks &amp; Zero-Leakage Protocol)</h2>
+      <p>
+        We evaluate across 3 cross-corpus VAE-Stega benchmarks (<code>Movie-AC</code>, <code>News-AC</code>, <code>Twitter-AC</code>), 3 multi-algorithm IMDB benchmarks (<code>IMDB-AC</code>, <code>IMDB-HC5</code>, provably secure <code>IMDB-ADG</code>), and 2 complex mixed benchmarks (<code>Corpus-Mix</code>, <code>Algo-Mix</code>). Because IMDB algorithms share a cover text pool, we partition deduplicated covers into disjoint 7:2:1 pools first, verifying strictly zero train/val/test leakage across all 8 datasets.
+      </p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Method / Model</th>
+              <th>Movie-AC</th>
+              <th>News-AC</th>
+              <th>Twitter-AC</th>
+              <th>IMDB-AC</th>
+              <th>IMDB-HC5</th>
+              <th>IMDB-ADG</th>
+              <th>Corpus-Mix</th>
+              <th>Algo-Mix</th>
+              <th>Avg(8) Acc / AUC</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td>FCN (SPL'19)</td><td>55.00</td><td>62.00</td><td>56.25</td><td>67.75</td><td>78.50</td><td>67.50</td><td>50.75</td><td>66.25</td><td>63.00 / 67.59</td></tr>
+            <tr><td>Zou-BERT (IWDW'21)</td><td>94.25</td><td>95.50</td><td>84.25</td><td>76.75</td><td>84.75</td><td>77.00</td><td>90.50</td><td>71.50</td><td>84.31 / 91.72</td></tr>
+            <tr><td>Qwen3-0.6B SFT</td><td>94.25</td><td>96.25</td><td>83.25</td><td>76.75</td><td>88.50</td><td>79.75</td><td>89.50</td><td>74.50</td><td>85.34 / 92.58</td></tr>
+            <tr><td>Qwen3-0.6B Vanilla-KD</td><td>94.75</td><td>96.50</td><td>82.75</td><td>76.00</td><td>87.50</td><td>78.50</td><td>90.00</td><td>73.50</td><td>84.94 / 92.58</td></tr>
+            <tr><td>Qwen3-0.6B FRMA-KD</td><td>92.75</td><td>95.00</td><td>83.75</td><td>75.75</td><td>88.50</td><td>79.50</td><td>89.50</td><td>75.25</td><td>85.00 / 92.32</td></tr>
+            <tr><td>Qwen3-1.7B SFT</td><td>97.00</td><td>98.00</td><td>88.75</td><td>82.50</td><td>89.50</td><td>81.50</td><td>93.25</td><td>80.25</td><td>88.84 / 94.81</td></tr>
+            <tr><td>Qwen3-1.7B Vanilla-KD</td><td>97.25</td><td>97.75</td><td>87.25</td><td>83.50</td><td>90.50</td><td>83.50</td><td>93.25</td><td>79.25</td><td>89.03 / 95.13</td></tr>
+            <tr class="highlight"><td>Qwen3-1.7B FRMA-KD (Ours)</td><td>97.25</td><td>97.50</td><td>90.00</td><td>83.50</td><td>90.50</td><td>83.25</td><td>95.25</td><td>80.25</td><td>89.69 / 95.52</td></tr>
+            <tr><td>Qwen3-8B Teacher (LS-C)</td><td>97.50</td><td>98.75</td><td>92.50</td><td>88.00</td><td>91.75</td><td>87.75</td><td>95.25</td><td>87.50</td><td>92.38 / 97.45</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>Zero-Shot Cross-Algorithm Generalization</h3>
+      <p>
+        When evaluated zero-shot on unseen steganography algorithms without any fine-tuning, <strong>Qwen3-1.7B FRMA-KD</strong> beats SFT by <strong>+1.94%</strong> average accuracy (+3.50% on <code>AC &rarr; ADG</code>) and Vanilla-KD by <strong>+1.44% Acc / +1.56% AUC</strong>, demonstrating that transferring geometric manifold structure improves out-of-distribution robustness.
+      </p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Model / Method</th><th>AC &rarr; ADG</th><th>HC5 &rarr; ADG</th><th>ADG &rarr; AC</th><th>ADG &rarr; HC5</th><th>Avg Acc (%)</th><th>Avg AUC (%)</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>Qwen3-1.7B SFT</td><td>81.25</td><td>64.50</td><td>82.50</td><td>76.00</td><td>76.06</td><td>86.47</td></tr>
+            <tr><td>Qwen3-1.7B Vanilla-KD</td><td>82.75</td><td>64.25</td><td>82.75</td><td>76.50</td><td>76.56</td><td>85.98</td></tr>
+            <tr class="highlight"><td>Qwen3-1.7B FRMA-KD (Ours)</td><td>84.75</td><td>67.00</td><td>84.00</td><td>76.25</td><td>78.00</td><td>87.54</td></tr>
+            <tr><td>Qwen3-8B Teacher (LS-C)</td><td>88.50</td><td>78.00</td><td>87.25</td><td>84.75</td><td>84.62</td><td>93.38</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>Deployment Efficiency, Ablations, and Feature Space Visualization</h3>
+      <figure>
+        <img src="../assets/figures/pareto_efficiency.png" alt="Accuracy-Efficiency Pareto Trade-off" />
+        <figcaption>Figure 1: Accuracy&ndash;efficiency Pareto frontier on a single NVIDIA A40 (BS=32, seq_len=64). Qwen3-1.7B FRMA-KD achieves 4.21&times; VRAM reduction (3.52 GB) and 3.02&times; speedup (173.7 samples/s).</figcaption>
+      </figure>
+
+      <figure>
+        <img src="../assets/figures/tsne_algo_mix.png" alt="t-SNE feature visualization on Algo-Mix" />
+        <figcaption>Figure 2: t-SNE projection of test embeddings on Algo-Mix (left: 0.6B SFT; center: 0.6B FRMA-KD; right: 8B Teacher). FRMA-KD yields markedly cleaner cover/stego separation than SFT.</figcaption>
+      </figure>
+
+      <figure>
+        <img src="../assets/figures/ablation_algo_mix.png" alt="Ablation study on Algo-Mix" />
+        <figcaption>Figure 3: Component ablation on Algo-Mix (Qwen3-0.6B). Across 3 random seeds (42, 123, 2026), 0.6B FRMA-KD achieves 75.58 &plusmn; 0.31% Acc (+1.50% over SFT, +2.50% over Vanilla-KD) with half the variance.</figcaption>
+      </figure>
+
+      <h2>4. Takeaways &amp; Capacity-Gap Discussion</h2>
+      <ul>
+        <li><strong>Binary distillation needs geometric supervision</strong>: Vanilla KL alone frequently underperforms SFT on binary steganalysis; pairing MA-RKD with feature &amp; relation alignment consistently improves both accuracy and multi-seed stability.</li>
+        <li><strong>Mind the teacher&ndash;student capacity gap</strong>: Distilling 8B &rarr; 1.7B (4.4&times; jump) yields clean gains across almost every benchmark, whereas 8B &rarr; 0.6B (12.4&times; jump) hits capacity limits. Introducing 1.7B as an intermediate teaching assistant (8B &rarr; 1.7B &rarr; 0.6B) boosts 0.6B on <code>Corpus-Mix</code> from 89.50% to 91.25% (+1.75%).</li>
+      </ul>
+
+      <h2>Reproducibility</h2>
+      <pre><code>git clone https://github.com/WenhaoChe/FRMA-KD-Steganalysis.git
+cd FRMA-KD-Steganalysis
+pip install -e .
+bash run_a40.sh smoke 0</code></pre>
+    </article>
+
+    <footer>
+      <span>&copy; 2026 Wenhao Che</span>
+      <span><a href="/">&larr; Back to wenhaoche.com</a></span>
+    </footer>
+  </div>
+
+  <script>
+    const btn = document.getElementById("themeToggle");
+    const saved = localStorage.getItem("theme");
+    if (saved) document.documentElement.setAttribute("data-theme", saved);
+    btn.addEventListener("click", () => {
+      const cur = document.documentElement.getAttribute("data-theme");
+      const next = cur === "dark" ? "light" : "dark";
+      document.documentElement.setAttribute("data-theme", next);
+      localStorage.setItem("theme", next);
+    });
+  </script>
+</body>
+</html>
